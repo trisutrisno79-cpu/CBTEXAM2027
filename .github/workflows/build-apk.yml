@@ -29,6 +29,8 @@ jobs:
 
     - name: Download and Generate Valid App Icons
       run: |
+        sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+
         mkdir -p app/src/main/res/drawable
         mkdir -p app/src/main/res/mipmap-mdpi
         mkdir -p app/src/main/res/mipmap-hdpi
