@@ -76,8 +76,10 @@ public class ExamActivity extends AppCompatActivity {
     private ToneGenerator toneGen;
     private boolean isAuthorizedExit = false;
     private boolean isDialogShowing = false;
+    private boolean hasRequestedPinning = false;
     private int currentZoom = 100;
 
+    // Variabel koordinat untuk menggeser Kamera Pengawas
     private float dX, dY;
 
     private final Handler securityHandler = new Handler(Looper.getMainLooper());
@@ -86,9 +88,8 @@ public class ExamActivity extends AppCompatActivity {
         public void run() {
             if (!isAuthorizedExit && !isFinishing()) {
                 sembunyikanNavigasiSistem();
-                pastikanAplikasiDisematkan();
                 cekKeamananLayar();
-                securityHandler.postDelayed(this, 500);
+                securityHandler.postDelayed(this, 600);
             }
         }
     };
@@ -120,16 +121,19 @@ public class ExamActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // 1. Anti Screenshot, Anti Rekam Layar, Fullscreen & Layar Tetap Menyala
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_FULLSCREEN
         );
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        // 2. Otomatis Cerahkan Layar 100%
         cerahkanLayarMaksimal();
 
         setContentView(R.layout.activity_exam);
 
+        // 3. Sembunyikan Tombol Home, Back & Navigation Bar HP (Full Immersive)
         sembunyikanNavigasiSistem();
 
         try {
@@ -173,6 +177,7 @@ public class ExamActivity extends AppCompatActivity {
             tampilkanDialogKeluar();
         });
 
+        // Tombol Zoom In & Out Kecil Sejajar
         btnZoomIn.setOnClickListener(v -> {
             if (currentZoom < 200 && webView != null) {
                 currentZoom += 10;
@@ -187,9 +192,11 @@ public class ExamActivity extends AppCompatActivity {
             }
         });
 
+        // 4. Sematkan Aplikasi Otomatis (Cukup 1 kali saat masuk ujian)
         pastikanAplikasiDisematkan();
     }
 
+    // --- 1. OTOMATIS CERAHKAN LAYAR 100% ---
     private void cerahkanLayarMaksimal() {
         try {
             WindowManager.LayoutParams layoutParams = getWindow().getAttributes();
@@ -199,6 +206,7 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
+    // --- 2. HIDDEN HOME, BACK & NAVIGATION BAR HP ---
     private void sembunyikanNavigasiSistem() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -224,8 +232,11 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
+    // --- 3. SEMATKAN APLIKASI OTOMATIS (1 KALI DI AWAL) ---
     private void pastikanAplikasiDisematkan() {
-        if (isAuthorizedExit) return;
+        if (isAuthorizedExit || hasRequestedPinning) return;
+        hasRequestedPinning = true;
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
                 ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
@@ -243,6 +254,7 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
+    // --- 4. KAMERA PENGAWAS BISA DIGESER (DRAGGABLE) ---
     @SuppressLint("ClickableViewAccessibility")
     private void aktifkanGeserKameraPengawas() {
         cardFrontCamera.setOnTouchListener((view, event) -> {
@@ -274,6 +286,7 @@ public class ExamActivity extends AppCompatActivity {
         });
     }
 
+    // --- 5. KONTROL KAMERA DEPAN PENGAWAS ---
     private void siapkanKameraDepan() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -398,6 +411,7 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
+    // --- 6. KEAMANAN ANTI FLOATING & ANTI SPLIT SCREEN ---
     private void cekKeamananLayar() {
         boolean isFloatingOrSplit = false;
 
@@ -458,8 +472,10 @@ public class ExamActivity extends AppCompatActivity {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
 
+        // User-Agent Khusus
         settings.setUserAgentString("10403445@");
 
+        // Anti Copy-Paste
         webView.setLongClickable(false);
         webView.setOnLongClickListener(v -> true);
         webView.setHapticFeedbackEnabled(false);
@@ -512,7 +528,7 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
-    // Password harian: (Tanggal x Bulan) + Tahun
+    // --- 7. PASSWORD HARIAN: (TANGGAL x BULAN) + TAHUN ---
     private String hitungPasswordHarian() {
         Calendar calendar = Calendar.getInstance();
         int tanggal = calendar.get(Calendar.DAY_OF_MONTH);
@@ -634,7 +650,6 @@ public class ExamActivity extends AppCompatActivity {
         super.onResume();
         cerahkanLayarMaksimal();
         sembunyikanNavigasiSistem();
-        pastikanAplikasiDisematkan();
         maksimalkanVolume();
         updateNetworkStatus();
         securityHandler.post(securityMonitorRunnable);
