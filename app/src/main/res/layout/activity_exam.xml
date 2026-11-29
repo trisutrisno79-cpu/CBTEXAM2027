@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootExamLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/white">
@@ -129,14 +130,14 @@
         android:layout_height="match_parent"
         android:layout_below="@id/progressBar" />
 
-    <!-- Pojok Kiri Bawah: Live Kamera Depan Pengawas -->
+    <!-- Pojok Kiri Bawah: Kamera Pengawas (Bisa Digeser Bebas) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardFrontCamera"
         android:layout_width="96dp"
         android:layout_height="128dp"
         android:layout_alignParentStart="true"
         android:layout_alignParentBottom="true"
-        android:layout_margin="14dp"
+        android:layout_margin="12dp"
         app:cardBackgroundColor="#000000"
         app:cardCornerRadius="10dp"
         app:cardElevation="6dp"
@@ -156,44 +157,46 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_alignParentBottom="true"
-                android:background="#B0D32F2F"
+                android:background="#CC1E293B"
                 android:gravity="center"
-                android:paddingVertical="2dp"
-                android:text="● PENGAWAS"
+                android:paddingVertical="3dp"
+                android:text="Kamera Pengawas"
                 android:textColor="@color/white"
-                android:textSize="9sp"
+                android:textSize="8.5sp"
                 android:textStyle="bold" />
         </RelativeLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Pojok Kanan Bawah: Menu Zoom In & Zoom Out -->
+    <!-- Pojok Kanan Bawah: Menu Zoom In & Zoom Out Kecil dan Sejajar -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentEnd="true"
         android:layout_alignParentBottom="true"
-        android:layout_margin="16dp"
-        android:orientation="vertical">
+        android:layout_margin="12dp"
+        android:orientation="horizontal">
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/btnZoomIn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:contentDescription="Zoom In"
-            android:src="@android:drawable/ic_input_add"
-            app:backgroundTint="@color/primary"
-            app:fabSize="mini"
+        <ImageButton
+            android:id="@+id/btnZoomOut"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_zoom_btn"
+            android:contentDescription="Zoom Out"
+            android:padding="7dp"
+            android:scaleType="centerInside"
+            android:src="@android:drawable/button_onoff_indicator_off"
             app:tint="@color/white" />
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/btnZoomOut"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Zoom Out"
-            android:src="@android:drawable/button_onoff_indicator_off"
-            app:backgroundTint="@color/primary"
-            app:fabSize="mini"
+        <ImageButton
+            android:id="@+id/btnZoomIn"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_zoom_btn"
+            android:contentDescription="Zoom In"
+            android:padding="7dp"
+            android:scaleType="centerInside"
+            android:src="@android:drawable/ic_input_add"
             app:tint="@color/white" />
     </LinearLayout>
 
@@ -224,7 +227,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:gravity="center"
-            android:text="Dilarang membuka aplikasi mengambang (Floating App), Split Screen, atau menarik panel notifikasi saat ujian berlangsung!"
+            android:text="Dilarang membuka aplikasi mengambang (Floating App), Split Screen, atau keluar dari sematan layar saat ujian berlangsung!"
             android:textColor="@color/white"
             android:textSize="15sp" />
     </LinearLayout>
