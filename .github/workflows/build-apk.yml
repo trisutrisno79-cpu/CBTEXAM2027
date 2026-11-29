@@ -33,7 +33,15 @@ jobs:
         mkdir -p app/src/main/res/mipmap-hdpi
         mkdir -p app/src/main/res/mipmap-xhdpi
         mkdir -p app/src/main/res/mipmap-xxhdpi
-        curl -sL "https://smpn1tualang.sch.id/images/aplikasi/logo.png" -o app/src/main/res/drawable/logo_sekolah.png
+
+        # Unduh logo dengan -k agar tidak gagal karena sertifikat SSL (exit code 60)
+        if curl -k -f -sL "https://smpn1tualang.sch.id/images/aplikasi/logo.png" -o app/src/main/res/drawable/logo_sekolah.png; then
+          echo "Logo berhasil diunduh"
+        else
+          echo "Gagal unduh logo, membuat ikon cadangan PNG valid..."
+          python3 -c "import zlib, struct; w,h=96,96; raw=b''.join(b'\x00'+b'\x0d\x47\xa1\xff'*w for _ in range(h)); png=b'\x89PNG\r\n\x1a\n'+struct.pack('>I4sIIBBBBB',13,b'IHDR',w,h,8,6,0,0,0)+struct.pack('>I',zlib.crc32(b'IHDR'+struct.pack('>IIBBBBB',w,h,8,6,0,0,0)))+struct.pack('>I4s',len(zlib.compress(raw)),b'IDAT')+zlib.compress(raw)+struct.pack('>I',zlib.crc32(b'IDAT'+zlib.compress(raw)))+b'\x00\x00\x00\x00IEND\xaeB`\x82'; open('app/src/main/res/drawable/logo_sekolah.png','wb').write(png)"
+        fi
+
         cp app/src/main/res/drawable/logo_sekolah.png app/src/main/res/mipmap-hdpi/ic_launcher.png
         cp app/src/main/res/drawable/logo_sekolah.png app/src/main/res/mipmap-xhdpi/ic_launcher.png
         cp app/src/main/res/drawable/logo_sekolah.png app/src/main/res/mipmap-xxhdpi/ic_launcher.png
