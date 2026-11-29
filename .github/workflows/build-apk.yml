@@ -34,13 +34,40 @@ jobs:
         mkdir -p app/src/main/res/mipmap-xhdpi
         mkdir -p app/src/main/res/mipmap-xxhdpi
 
-        # Unduh logo dengan -k agar tidak gagal karena sertifikat SSL (exit code 60)
-        if curl -k -f -sL "https://smpn1tualang.sch.id/images/aplikasi/logo.png" -o app/src/main/res/drawable/logo_sekolah.png; then
-          echo "Logo berhasil diunduh"
-        else
-          echo "Gagal unduh logo, membuat ikon cadangan PNG valid..."
-          python3 -c "import zlib, struct; w,h=96,96; raw=b''.join(b'\x00'+b'\x0d\x47\xa1\xff'*w for _ in range(h)); png=b'\x89PNG\r\n\x1a\n'+struct.pack('>I4sIIBBBBB',13,b'IHDR',w,h,8,6,0,0,0)+struct.pack('>I',zlib.crc32(b'IHDR'+struct.pack('>IIBBBBB',w,h,8,6,0,0,0)))+struct.pack('>I4s',len(zlib.compress(raw)),b'IDAT')+zlib.compress(raw)+struct.pack('>I',zlib.crc32(b'IDAT'+zlib.compress(raw)))+b'\x00\x00\x00\x00IEND\xaeB`\x82'; open('app/src/main/res/drawable/logo_sekolah.png','wb').write(png)"
-        fi
+        python3 - << 'EOF'
+        import urllib.request
+        import ssl
+        import zlib
+        import struct
+
+        out_path = "app/src/main/res/drawable/logo_sekolah.png"
+        url = "https://smpn1tualang.sch.id/images/aplikasi/logo.png"
+
+        try:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+                data = resp.read()
+                if data.startswith(b"\x89PNG"):
+                    with open(out_path, "wb") as f:
+                        f.write(data)
+                    print("Logo PNG berhasil diunduh dari URL.")
+                else:
+                    raise ValueError("Bukan file PNG valid")
+        except Exception as e:
+            print("Membuat ikon cadangan PNG:", e)
+            w, h = 96, 96
+            raw = b"".join(b"\x00" + b"\x0d\x47\xa1\xff" * w for _ in range(h))
+            ihdr_data = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+            ihdr = struct.pack(">I4s", 13, b"IHDR") + ihdr_data + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr_data))
+            comp = zlib.compress(raw)
+            idat = struct.pack(">I4s", len(comp), b"IDAT") + comp + struct.pack(">I", zlib.crc32(b"IDAT" + comp))
+            iend = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+            with open(out_path, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n" + ihdr + idat + iend)
+        EOF
 
         cp app/src/main/res/drawable/logo_sekolah.png app/src/main/res/mipmap-hdpi/ic_launcher.png
         cp app/src/main/res/drawable/logo_sekolah.png app/src/main/res/mipmap-xhdpi/ic_launcher.png
