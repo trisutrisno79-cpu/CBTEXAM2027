@@ -1,6 +1,7 @@
 package com.smpn1tualang.cbtexam;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
@@ -28,9 +29,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -42,6 +46,7 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -51,12 +56,12 @@ import androidx.core.content.ContextCompat;
 import androidx.core.widget.ImageViewCompat;
 
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 import java.util.Collections;
 
 public class ExamActivity extends AppCompatActivity {
 
+    private RelativeLayout rootExamLayout;
     private WebView webView;
     private ProgressBar progressBar;
     private TextView txtBattery;
@@ -72,11 +77,16 @@ public class ExamActivity extends AppCompatActivity {
     private boolean isDialogShowing = false;
     private int currentZoom = 100;
 
+    // Variabel posisi untuk menggeser Kamera Pengawas
+    private float dX, dY;
+
     private final Handler securityHandler = new Handler(Looper.getMainLooper());
     private final Runnable securityMonitorRunnable = new Runnable() {
         @Override
         public void run() {
             if (!isAuthorizedExit && !isFinishing()) {
+                sembunyikanNavigasiSistem();
+                pastikanAplikasiDisematkan();
                 cekKeamananLayar();
                 securityHandler.postDelayed(this, 500);
             }
@@ -110,14 +120,20 @@ public class ExamActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Anti Screenshot, Anti Rekam Layar, Fullscreen & Layar Tetap Menyala
+        // 1. Anti Screenshot, Anti Rekam Layar, Fullscreen & Layar Tetap Menyala
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_FULLSCREEN
         );
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        // 2. Otomatis Cerahkan Layar 100%
+        cerahkanLayarMaksimal();
+
         setContentView(R.layout.activity_exam);
+
+        // 3. Sembunyikan Tombol Home, Back & Status Bar HP (Full Immersive)
+        sembunyikanNavigasiSistem();
 
         try {
             toneGen = new ToneGenerator(AudioManager.STREAM_MUSIC, 100);
@@ -127,6 +143,7 @@ public class ExamActivity extends AppCompatActivity {
 
         maksimalkanVolume();
 
+        rootExamLayout = findViewById(R.id.rootExamLayout);
         webView = findViewById(R.id.webViewExam);
         progressBar = findViewById(R.id.progressBar);
         txtBattery = findViewById(R.id.txtBattery);
@@ -137,12 +154,13 @@ public class ExamActivity extends AppCompatActivity {
         textureFrontCamera = findViewById(R.id.textureFrontCamera);
         ImageButton btnRefresh = findViewById(R.id.btnRefresh);
         Button btnExit = findViewById(R.id.btnExit);
-        FloatingActionButton btnZoomIn = findViewById(R.id.btnZoomIn);
-        FloatingActionButton btnZoomOut = findViewById(R.id.btnZoomOut);
+        ImageButton btnZoomIn = findViewById(R.id.btnZoomIn);
+        ImageButton btnZoomOut = findViewById(R.id.btnZoomOut);
 
         konfigurasiWebView();
         updateNetworkStatus();
         siapkanKameraDepan();
+        aktifkanGeserKameraPengawas();
 
         String examUrl = getIntent().getStringExtra("EXAM_URL");
         if (examUrl != null && !examUrl.isEmpty()) {
@@ -158,6 +176,7 @@ public class ExamActivity extends AppCompatActivity {
             tampilkanDialogKeluar();
         });
 
+        // Tombol Zoom In & Out Kecil Sejajar
         btnZoomIn.setOnClickListener(v -> {
             if (currentZoom < 200 && webView != null) {
                 currentZoom += 10;
@@ -172,12 +191,97 @@ public class ExamActivity extends AppCompatActivity {
             }
         });
 
+        // 4. Otomatis Sematkan Aplikasi (Screen Pinning / Lock Task)
+        pastikanAplikasiDisematkan();
+    }
+
+    // --- 1. OTOMATIS CERAHKAN LAYAR 100% ---
+    private void cerahkanLayarMaksimal() {
+        try {
+            WindowManager.LayoutParams layoutParams = getWindow().getAttributes();
+            layoutParams.screenBrightness = 1.0f; // 1.0f = 100% kecerahan penuh
+            getWindow().setAttributes(layoutParams);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // --- 2. HIDDEN HOME, BACK & NAVIGATION BAR HP ---
+    private void sembunyikanNavigasiSistem() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController controller = getWindow().getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    );
+                }
+            } else {
+                View decorView = getWindow().getDecorView();
+                decorView.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                );
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    // --- 3. OTOMATIS SEMATKAN APLIKASI (LOCK TASK MODE) ---
+    private void pastikanAplikasiDisematkan() {
+        if (isAuthorizedExit) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
-                startLockTask();
+                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) {
+                            startLockTask();
+                        }
+                    } else if (!am.isInLockTaskMode()) {
+                        startLockTask();
+                    }
+                }
             } catch (Exception ignored) {
             }
         }
+    }
+
+    // --- 4. KAMERA PENGAWAS BISA DIGESER (DRAGGABLE) ---
+    @SuppressLint("ClickableViewAccessibility")
+    private void aktifkanGeserKameraPengawas() {
+        cardFrontCamera.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dX = view.getX() - event.getRawX();
+                    dY = view.getY() - event.getRawY();
+                    return true;
+
+                case MotionEvent.ACTION_MOVE:
+                    float newX = event.getRawX() + dX;
+                    float newY = event.getRawY() + dY;
+
+                    // Batasi agar kotak kamera tidak keluar dari area layar
+                    int maxWidth = rootExamLayout.getWidth() - view.getWidth();
+                    int maxHeight = rootExamLayout.getHeight() - view.getHeight();
+
+                    if (newX < 0) newX = 0;
+                    if (newX > maxWidth) newX = maxWidth;
+                    if (newY < 0) newY = 0;
+                    if (newY > maxHeight) newY = maxHeight;
+
+                    view.setX(newX);
+                    view.setY(newY);
+                    return true;
+
+                default:
+                    return false;
+            }
+        });
     }
 
     // --- KONTROL KAMERA DEPAN PENGAWAS ---
@@ -262,7 +366,7 @@ public class ExamActivity extends AppCompatActivity {
             SurfaceTexture texture = textureFrontCamera.getSurfaceTexture();
             if (texture == null) return;
 
-            texture.setDefaultBufferSize(320, 240); // Resolusi ringan agar hemat RAM & baterai
+            texture.setDefaultBufferSize(320, 240);
             Surface surface = new Surface(texture);
 
             final CaptureRequest.Builder previewRequestBuilder =
@@ -456,10 +560,14 @@ public class ExamActivity extends AppCompatActivity {
 
         builder.setNegativeButton("LANJUT UJIAN", (dialog, which) -> {
             isDialogShowing = false;
+            sembunyikanNavigasiSistem();
             dialog.dismiss();
         });
 
-        builder.setOnDismissListener(dialog -> isDialogShowing = false);
+        builder.setOnDismissListener(dialog -> {
+            isDialogShowing = false;
+            sembunyikanNavigasiSistem();
+        });
         builder.show();
     }
 
@@ -497,6 +605,9 @@ public class ExamActivity extends AppCompatActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            sembunyikanNavigasiSistem();
+        }
         cekKeamananLayar();
     }
 
@@ -511,6 +622,9 @@ public class ExamActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        cerahkanLayarMaksimal();
+        sembunyikanNavigasiSistem();
+        pastikanAplikasiDisematkan();
         maksimalkanVolume();
         updateNetworkStatus();
         securityHandler.post(securityMonitorRunnable);
