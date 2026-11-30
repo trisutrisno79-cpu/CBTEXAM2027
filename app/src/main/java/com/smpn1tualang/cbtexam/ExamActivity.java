@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -80,6 +81,7 @@ public class ExamActivity extends AppCompatActivity {
     private boolean isExamUrlLoaded = false;
     private String pendingExamUrl = "";
     private int currentZoom = 100;
+    private int previousInterruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALL;
 
     private float dX, dY;
     private AlertDialog wajibSematDialog;
@@ -131,6 +133,7 @@ public class ExamActivity extends AppCompatActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         cerahkanLayarMaksimal();
+        matikanSemuaNotifikasi();
         setContentView(R.layout.activity_exam);
         sembunyikanNavigasiSistem();
 
@@ -156,7 +159,6 @@ public class ExamActivity extends AppCompatActivity {
         ImageButton btnZoomIn = findViewById(R.id.btnZoomIn);
         ImageButton btnZoomOut = findViewById(R.id.btnZoomOut);
 
-        // Sembunyikan WebView sebelum aplikasi benar-benar disematkan
         webView.setVisibility(View.INVISIBLE);
 
         konfigurasiWebView();
@@ -189,11 +191,36 @@ public class ExamActivity extends AppCompatActivity {
             }
         });
 
-        // Picu sematkan layar pertama kali
         aktifkanSematanLayar();
     }
 
-    // --- CEK STATUS SEMATKAN LAYAR (WAJIB AKTIF SEBELUM SOAL DIBUKA) ---
+    // --- MATIKAN SEMUA NOTIFIKASI HP (TOTAL SILENCE / DND) ---
+    private void matikanSemuaNotifikasi() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                    previousInterruptionFilter = nm.getCurrentInterruptionFilter();
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
+                }
+            }
+            sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void pulihkanNotifikasi() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                    nm.setInterruptionFilter(previousInterruptionFilter);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private boolean isAppPinned() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
@@ -218,7 +245,6 @@ public class ExamActivity extends AppCompatActivity {
         if (isAuthorizedExit) return;
 
         if (isAppPinned()) {
-            // Aplikasi sudah disematkan -> tutup dialog wajib semat & tampilkan soal
             if (wajibSematDialog != null && wajibSematDialog.isShowing()) {
                 wajibSematDialog.dismiss();
             }
@@ -230,7 +256,6 @@ public class ExamActivity extends AppCompatActivity {
                 webView.loadUrl(pendingExamUrl);
             }
         } else {
-            // Aplikasi BELUM disematkan -> kunci soal & tampilkan peringatan wajib semat
             if (webView.getVisibility() == View.VISIBLE) {
                 webView.setVisibility(View.INVISIBLE);
             }
@@ -256,6 +281,7 @@ public class ExamActivity extends AppCompatActivity {
 
         builder.setNegativeButton("KEMBALI", (dialog, which) -> {
             isAuthorizedExit = true;
+            pulihkanNotifikasi();
             dialog.dismiss();
             finish();
         });
@@ -606,6 +632,7 @@ public class ExamActivity extends AppCompatActivity {
                 isAuthorizedExit = true;
                 isDialogShowing = false;
                 dialog.dismiss();
+                pulihkanNotifikasi();
                 tutupKameraDepan();
                 securityHandler.removeCallbacks(securityMonitorRunnable);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -690,6 +717,7 @@ public class ExamActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         cerahkanLayarMaksimal();
+        matikanSemuaNotifikasi();
         sembunyikanNavigasiSistem();
         maksimalkanVolume();
         updateNetworkStatus();
@@ -735,6 +763,7 @@ public class ExamActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        pulihkanNotifikasi();
         tutupKameraDepan();
         securityHandler.removeCallbacks(securityMonitorRunnable);
         if (toneGen != null) {
