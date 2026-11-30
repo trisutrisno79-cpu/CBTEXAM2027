@@ -3,7 +3,10 @@ package com.smpn1tualang.cbtexam;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.WindowManager;
@@ -23,9 +26,19 @@ import com.google.android.material.card.MaterialCardView;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 public class MainActivity extends AppCompatActivity {
 
-    private int pendingAction = 0; // 1 = Scan QR, 2 = Input Link
+    private int pendingAction = 0;
+    private AlertDialog floatingWarningDialog;
+
+    // Daftar kata kunci paket/nama aplikasi floating yang sering dipakai curang
+    private final List<String> blacklistKeywords = Arrays.asList(
+            "floating", "float", "overlay", "multiwindow", "popup", "minibrowser", "hover"
+    );
 
     private final ActivityResultLauncher<ScanOptions> qrLauncher = registerForActivityResult(
             new ScanContract(),
@@ -62,8 +75,8 @@ public class MainActivity extends AppCompatActivity {
         try {
             Glide.with(this)
                     .load("https://smpn1tualang.sch.id/images/aplikasi/logo.png")
-                    .placeholder(android.R.drawable.sym_def_app_icon)
-                    .error(android.R.drawable.sym_def_app_icon)
+                    .placeholder(R.drawable.logo_sekolah)
+                    .error(R.drawable.logo_sekolah)
                     .into(imgLogo);
         } catch (Exception ignored) {
         }
@@ -72,8 +85,8 @@ public class MainActivity extends AppCompatActivity {
         MaterialCardView btnInputLink = findViewById(R.id.btnInputLink);
         MaterialCardView btnBantuan = findViewById(R.id.btnBantuan);
 
-        // 1. Menu Scan QR Code
         btnScanQr.setOnClickListener(v -> {
+            if (periksaDanBlokirAplikasiFloating()) return;
             pendingAction = 1;
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED) {
@@ -83,8 +96,8 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // 2. Menu Masukkan Link Ujian (Juga pastikan izin kamera aktif)
         btnInputLink.setOnClickListener(v -> {
+            if (periksaDanBlokirAplikasiFloating()) return;
             pendingAction = 2;
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED) {
@@ -94,8 +107,116 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // 3. Menu Bantuan
         btnBantuan.setOnClickListener(v -> tampilkanDialogBantuan());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Cek ulang setiap kali layar aktif (misal setelah user kembali dari proses uninstall)
+        periksaDanBlokirAplikasiFloating();
+    }
+
+    /**
+     * Memindai aplikasi pihak ketiga yang memiliki kemampuan Floating (SYSTEM_ALERT_WINDOW)
+     * atau nama paket mengandung kata kunci floating.
+     */
+    private boolean periksaDanBlokirAplikasiFloating() {
+        PackageManager pm = getPackageManager();
+        List<PackageInfo> installedPackages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS);
+
+        String detectedAppName = null;
+        String detectedPackageName = null;
+
+        for (PackageInfo pkgInfo : installedPackages) {
+            ApplicationInfo appInfo = pkgInfo.applicationInfo;
+            if (appInfo == null) continue;
+
+            // Abaikan aplikasi sistem bawaan HP dan aplikasi CBT ini sendiri
+            boolean isSystemApp = (appInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            if (isSystemApp || pkgInfo.packageName.equals(getPackageName())) {
+                continue;
+            }
+
+            String pkgLower = pkgInfo.packageName.toLowerCase();
+            String labelLower = pm.getApplicationLabel(appInfo).toString().toLowerCase();
+
+            boolean isFloatingApp = false;
+
+            // 1. Cek berdasarkan kata kunci floating
+            for (String kw : blacklistKeywords) {
+                if (pkgLower.contains(kw) || labelLower.contains(kw)) {
+                    isFloatingApp = true;
+                    break;
+                }
+            }
+
+            // 2. Cek berdasarkan izin SYSTEM_ALERT_WINDOW (izin tampil di atas aplikasi lain)
+            if (!isFloatingApp && pkgInfo.requestedPermissions != null) {
+                for (String perm : pkgInfo.requestedPermissions) {
+                    if (Manifest.permission.SYSTEM_ALERT_WINDOW.equals(perm)) {
+                        // Kecualikan aplikasi umum yang sah seperti WhatsApp/Telegram agar tidak salah blokir
+                        if (!isWhitelistedApp(pkgLower)) {
+                            isFloatingApp = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (isFloatingApp) {
+                detectedAppName = pm.getApplicationLabel(appInfo).toString();
+                detectedPackageName = pkgInfo.packageName;
+                break;
+            }
+        }
+
+        if (detectedPackageName != null) {
+            tampilkanPeringatanUninstall(detectedAppName, detectedPackageName);
+            return true;
+        } else {
+            if (floatingWarningDialog != null && floatingWarningDialog.isShowing()) {
+                floatingWarningDialog.dismiss();
+            }
+            return false;
+        }
+    }
+
+    private boolean isWhitelistedApp(String pkgLower) {
+        List<String> safeApps = new ArrayList<>(Arrays.asList(
+                "com.whatsapp", "org.telegram", "com.google.", "com.facebook.",
+                "com.instagram.", "com.ss.android.ugc", "com.shopee", "com.tokopedia",
+                "com.gojek", "com.grabtaxi", "us.zoom", "com.microsoft."
+        ));
+        for (String safe : safeApps) {
+            if (pkgLower.startsWith(safe)) return true;
+        }
+        return false;
+    }
+
+    private void tampilkanPeringatanUninstall(String appName, String packageName) {
+        if (floatingWarningDialog != null && floatingWarningDialog.isShowing()) {
+            return;
+        }
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("APLIKASI FLOATING TERDETEKSI!");
+        builder.setMessage("Ditemukan aplikasi mengambang di HP Anda:\n\n" +
+                "• Nama Aplikasi: " + appName + "\n" +
+                "• Paket: " + packageName + "\n\n" +
+                "Aplikasi CBT EXAM tidak dapat digunakan sebelum aplikasi tersebut di-UNINSTALL terlebih dahulu.");
+        builder.setCancelable(false);
+
+        builder.setPositiveButton("UNINSTALL SEKARANG", (dialog, which) -> {
+            Intent intent = new Intent(Intent.ACTION_DELETE);
+            intent.setData(Uri.parse("package:" + packageName));
+            startActivity(intent);
+        });
+
+        builder.setNegativeButton("KELUAR APLIKASI", (dialog, which) -> finishAffinity());
+
+        floatingWarningDialog = builder.create();
+        floatingWarningDialog.show();
     }
 
     private void mulaiScanQr() {
@@ -153,7 +274,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void tampilkanDialogBantuan() {
-        String infoPembuat = "CBT EXAM BROWSER Dibuat Untuk Mempermudah Pelaksanakan Sistem Ujian Yang Transparan dan Jujur.\n\n" +
+        String infoPembuat = "CBT EXAM BROWSER dibuat untuk tujuan mempermudah dalam melaksanakan sistem ujian yang transparan dan jujur.\n\n" +
                 "Aplikasi ini dibuat oleh :\n" +
                 "TRI SUTRISNO, S.Kom\n" +
                 "Guru SMP Negeri 1 Tualang\n" +
@@ -162,12 +283,14 @@ public class MainActivity extends AppCompatActivity {
 
         new AlertDialog.Builder(this)
                 .setTitle("Tentang Aplikasi & Bantuan")
+                .setIcon(R.drawable.logo_sekolah)
                 .setMessage(infoPembuat)
                 .setPositiveButton("TUTUP", null)
                 .show();
     }
 
     private void bukaHalamanUjian(String url) {
+        if (periksaDanBlokirAplikasiFloating()) return;
         Intent intent = new Intent(MainActivity.this, ExamActivity.class);
         intent.putExtra("EXAM_URL", url);
         startActivity(intent);
