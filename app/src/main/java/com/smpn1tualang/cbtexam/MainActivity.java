@@ -2,12 +2,16 @@ package com.smpn1tualang.cbtexam;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -26,7 +30,6 @@ import com.google.android.material.card.MaterialCardView;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -35,9 +38,10 @@ public class MainActivity extends AppCompatActivity {
     private int pendingAction = 0;
     private AlertDialog floatingWarningDialog;
 
-    // Daftar kata kunci paket/nama aplikasi floating yang sering dipakai curang
-    private final List<String> blacklistKeywords = Arrays.asList(
-            "floating", "float", "overlay", "multiwindow", "popup", "minibrowser", "hover"
+    // Khusus kata kunci aplikasi jenis FLOATING (jendela mengambang)
+    private final List<String> floatingKeywords = Arrays.asList(
+            "floating", "floatapp", "floatingapps", "floatingbrowser",
+            "floatingwindow", "floatingnotes", "minibrowser", "multiwindow"
     );
 
     private final ActivityResultLauncher<ScanOptions> qrLauncher = registerForActivityResult(
@@ -87,6 +91,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnScanQr.setOnClickListener(v -> {
             if (periksaDanBlokirAplikasiFloating()) return;
+            if (!cekIzinMatikanNotifikasi()) return;
             pendingAction = 1;
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED) {
@@ -98,6 +103,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnInputLink.setOnClickListener(v -> {
             if (periksaDanBlokirAplikasiFloating()) return;
+            if (!cekIzinMatikanNotifikasi()) return;
             pendingAction = 2;
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED) {
@@ -113,17 +119,42 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Cek ulang setiap kali layar aktif (misal setelah user kembali dari proses uninstall)
         periksaDanBlokirAplikasiFloating();
     }
 
     /**
-     * Memindai aplikasi pihak ketiga yang memiliki kemampuan Floating (SYSTEM_ALERT_WINDOW)
-     * atau nama paket mengandung kata kunci floating.
+     * Memeriksa izin Do Not Disturb agar aplikasi bisa mematikan semua notifikasi HP selama ujian.
+     */
+    private boolean cekIzinMatikanNotifikasi() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && !nm.isNotificationPolicyAccessGranted()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("IZIN BLOKIR NOTIFIKASI")
+                        .setMessage("Aplikasi membutuhkan izin 'Jangan Ganggu' untuk mematikan semua notifikasi HP selama ujian berlangsung.\n\nSilakan aktifkan izin untuk CBT EXAM SMPN 1 TUALANG.")
+                        .setCancelable(false)
+                        .setPositiveButton("AKTIFKAN SEKARANG", (dialog, which) -> {
+                            try {
+                                Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+                                startActivity(intent);
+                            } catch (Exception e) {
+                                Toast.makeText(this, "Buka pengaturan Jangan Ganggu secara manual", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .setNegativeButton("BATAL", null)
+                        .show();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Memindai HANYA aplikasi jenis FLOATING yang terpasang di HP siswa.
      */
     private boolean periksaDanBlokirAplikasiFloating() {
         PackageManager pm = getPackageManager();
-        List<PackageInfo> installedPackages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS);
+        List<PackageInfo> installedPackages = pm.getInstalledPackages(0);
 
         String detectedAppName = null;
         String detectedPackageName = null;
@@ -141,32 +172,16 @@ public class MainActivity extends AppCompatActivity {
             String pkgLower = pkgInfo.packageName.toLowerCase();
             String labelLower = pm.getApplicationLabel(appInfo).toString().toLowerCase();
 
-            boolean isFloatingApp = false;
-
-            // 1. Cek berdasarkan kata kunci floating
-            for (String kw : blacklistKeywords) {
+            // Deteksi spesifik hanya aplikasi jenis floating
+            for (String kw : floatingKeywords) {
                 if (pkgLower.contains(kw) || labelLower.contains(kw)) {
-                    isFloatingApp = true;
+                    detectedAppName = pm.getApplicationLabel(appInfo).toString();
+                    detectedPackageName = pkgInfo.packageName;
                     break;
                 }
             }
 
-            // 2. Cek berdasarkan izin SYSTEM_ALERT_WINDOW (izin tampil di atas aplikasi lain)
-            if (!isFloatingApp && pkgInfo.requestedPermissions != null) {
-                for (String perm : pkgInfo.requestedPermissions) {
-                    if (Manifest.permission.SYSTEM_ALERT_WINDOW.equals(perm)) {
-                        // Kecualikan aplikasi umum yang sah seperti WhatsApp/Telegram agar tidak salah blokir
-                        if (!isWhitelistedApp(pkgLower)) {
-                            isFloatingApp = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (isFloatingApp) {
-                detectedAppName = pm.getApplicationLabel(appInfo).toString();
-                detectedPackageName = pkgInfo.packageName;
+            if (detectedPackageName != null) {
                 break;
             }
         }
@@ -182,18 +197,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private boolean isWhitelistedApp(String pkgLower) {
-        List<String> safeApps = new ArrayList<>(Arrays.asList(
-                "com.whatsapp", "org.telegram", "com.google.", "com.facebook.",
-                "com.instagram.", "com.ss.android.ugc", "com.shopee", "com.tokopedia",
-                "com.gojek", "com.grabtaxi", "us.zoom", "com.microsoft."
-        ));
-        for (String safe : safeApps) {
-            if (pkgLower.startsWith(safe)) return true;
-        }
-        return false;
-    }
-
     private void tampilkanPeringatanUninstall(String appName, String packageName) {
         if (floatingWarningDialog != null && floatingWarningDialog.isShowing()) {
             return;
@@ -201,10 +204,10 @@ public class MainActivity extends AppCompatActivity {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle("APLIKASI FLOATING TERDETEKSI!");
-        builder.setMessage("Ditemukan aplikasi mengambang di HP Anda:\n\n" +
+        builder.setMessage("Ditemukan aplikasi jenis floating di HP Anda:\n\n" +
                 "• Nama Aplikasi: " + appName + "\n" +
                 "• Paket: " + packageName + "\n\n" +
-                "Aplikasi CBT EXAM tidak dapat digunakan sebelum aplikasi tersebut di-UNINSTALL terlebih dahulu.");
+                "Harap UNINSTALL aplikasi floating tersebut terlebih dahulu agar aplikasi CBT EXAM dapat dibuka.");
         builder.setCancelable(false);
 
         builder.setPositiveButton("UNINSTALL SEKARANG", (dialog, which) -> {
@@ -291,6 +294,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void bukaHalamanUjian(String url) {
         if (periksaDanBlokirAplikasiFloating()) return;
+        if (!cekIzinMatikanNotifikasi()) return;
         Intent intent = new Intent(MainActivity.this, ExamActivity.class);
         intent.putExtra("EXAM_URL", url);
         startActivity(intent);
