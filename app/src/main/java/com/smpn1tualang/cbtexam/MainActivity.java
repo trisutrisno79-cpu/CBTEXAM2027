@@ -123,7 +123,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * Memeriksa izin Do Not Disturb agar aplikasi bisa mematikan semua notifikasi HP selama ujian.
+     * Memeriksa izin Do Not Disturb agar aplikasi bisa mematikan semua notifikasi HP
+     * sambil tetap mempertahankan suara alarm peringatan aplikasi exam.
      */
     private boolean cekIzinMatikanNotifikasi() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -163,7 +164,6 @@ public class MainActivity extends AppCompatActivity {
             ApplicationInfo appInfo = pkgInfo.applicationInfo;
             if (appInfo == null) continue;
 
-            // Abaikan aplikasi sistem bawaan HP dan aplikasi CBT ini sendiri
             boolean isSystemApp = (appInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             if (isSystemApp || pkgInfo.packageName.equals(getPackageName())) {
                 continue;
@@ -172,7 +172,6 @@ public class MainActivity extends AppCompatActivity {
             String pkgLower = pkgInfo.packageName.toLowerCase();
             String labelLower = pm.getApplicationLabel(appInfo).toString().toLowerCase();
 
-            // Deteksi spesifik hanya aplikasi jenis floating
             for (String kw : floatingKeywords) {
                 if (pkgLower.contains(kw) || labelLower.contains(kw)) {
                     detectedAppName = pm.getApplicationLabel(appInfo).toString();
