@@ -86,6 +86,7 @@ public class ExamActivity extends AppCompatActivity {
     private float dX, dY;
     private AlertDialog wajibSematDialog;
 
+    // Pengawas keamanan berlapis berjalan setiap 250ms
     private final Handler securityHandler = new Handler(Looper.getMainLooper());
     private final Runnable securityMonitorRunnable = new Runnable() {
         @Override
@@ -93,8 +94,8 @@ public class ExamActivity extends AppCompatActivity {
             if (!isAuthorizedExit && !isFinishing()) {
                 sembunyikanNavigasiSistem();
                 verifikasiStatusSematan();
-                cekKeamananLayar();
-                securityHandler.postDelayed(this, 700);
+                cekKeamananLayarBerlapis();
+                securityHandler.postDelayed(this, 250);
             }
         }
     };
@@ -126,6 +127,7 @@ public class ExamActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Lapisan Keamanan 1: Anti Screenshot, Anti Screen Record, Fullscreen, Layar Menyala
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_FULLSCREEN
@@ -133,12 +135,13 @@ public class ExamActivity extends AppCompatActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         cerahkanLayarMaksimal();
-        matikanSemuaNotifikasi();
+        matikanSemuaNotifikasiTapiPertahankanAlarm();
         setContentView(R.layout.activity_exam);
         sembunyikanNavigasiSistem();
 
+        // Gunakan STREAM_ALARM agar suara tetap keras meskipun semua notifikasi diblokir
         try {
-            toneGen = new ToneGenerator(AudioManager.STREAM_MUSIC, 100);
+            toneGen = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
         } catch (Exception ignored) {
             toneGen = null;
         }
@@ -194,14 +197,17 @@ public class ExamActivity extends AppCompatActivity {
         aktifkanSematanLayar();
     }
 
-    // --- MATIKAN SEMUA NOTIFIKASI HP (TOTAL SILENCE / DND) ---
-    private void matikanSemuaNotifikasi() {
+    /**
+     * Memblokir semua notifikasi (chat, panggilan, pop-up heads-up) menggunakan INTERRUPTION_FILTER_ALARMS,
+     * sehingga suara alarm peringatan aplikasi CBT Exam tetap bisa berbunyi keras.
+     */
+    private void matikanSemuaNotifikasiTapiPertahankanAlarm() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null && nm.isNotificationPolicyAccessGranted()) {
                     previousInterruptionFilter = nm.getCurrentInterruptionFilter();
-                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS);
                 }
             }
             sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
@@ -221,6 +227,7 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
+    // --- LAPISAN KEAMANAN 2: GERBANG WAJIB SEMATKAN LAYAR ---
     private boolean isAppPinned() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
@@ -479,21 +486,24 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
-    private void cekKeamananLayar() {
-        boolean isFloatingOrSplit = false;
+    // --- LAPISAN KEAMANAN 3 & 4: DETEKSI BUKA APLIKASI LAIN, SPLIT SCREEN & FLOATING ---
+    private void cekKeamananLayarBerlapis() {
+        boolean isViolation = false;
 
+        // 1. Deteksi Split Screen / Picture-in-Picture / Freeform
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             if (isInMultiWindowMode() || isInPictureInPictureMode()) {
-                isFloatingOrSplit = true;
+                isViolation = true;
             }
         }
 
+        // 2. Deteksi kehilangan fokus (menarik panel notifikasi, membuka floating app, atau pindah aplikasi)
         boolean isWajibSematOpen = wajibSematDialog != null && wajibSematDialog.isShowing();
         if (!hasWindowFocus() && !isDialogShowing && !isWajibSematOpen && isAppPinned()) {
-            isFloatingOrSplit = true;
+            isViolation = true;
         }
 
-        if (isFloatingOrSplit) {
+        if (isViolation) {
             try {
                 sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
             } catch (Exception ignored) {
@@ -502,17 +512,25 @@ public class ExamActivity extends AppCompatActivity {
             overlayBlocker.setVisibility(View.VISIBLE);
             bunyikanAlarmPeringatan();
 
-            try {
-                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-                if (am != null) {
-                    am.moveTaskToFront(getTaskId(), ActivityManager.MOVE_TASK_WITH_HOME);
-                }
-            } catch (Exception ignored) {
-            }
+            // Tarik paksa aplikasi Exam ke lapisan paling depan
+            tarikKeDepanPaksa();
         } else {
             if (overlayBlocker.getVisibility() == View.VISIBLE) {
                 overlayBlocker.setVisibility(View.GONE);
             }
+        }
+    }
+
+    private void tarikKeDepanPaksa() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                am.moveTaskToFront(getTaskId(), ActivityManager.MOVE_TASK_WITH_HOME);
+            }
+            Intent bringToFront = new Intent(this, ExamActivity.class);
+            bringToFront.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(bringToFront);
+        } catch (Exception ignored) {
         }
     }
 
@@ -522,6 +540,7 @@ public class ExamActivity extends AppCompatActivity {
         if (isInMultiWindowMode && !isAuthorizedExit) {
             overlayBlocker.setVisibility(View.VISIBLE);
             bunyikanAlarmPeringatan();
+            tarikKeDepanPaksa();
         }
     }
 
@@ -542,6 +561,7 @@ public class ExamActivity extends AppCompatActivity {
 
         settings.setUserAgentString("10403445@");
 
+        // Anti Copy-Paste
         webView.setLongClickable(false);
         webView.setOnLongClickListener(v -> true);
         webView.setHapticFeedbackEnabled(false);
@@ -575,10 +595,10 @@ public class ExamActivity extends AppCompatActivity {
         try {
             AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             if (audioManager != null) {
-                int maxMusic = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
                 int maxAlarm = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxMusic, 0);
+                int maxMusic = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
                 audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxAlarm, 0);
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxMusic, 0);
             }
         } catch (Exception ignored) {
         }
@@ -588,7 +608,7 @@ public class ExamActivity extends AppCompatActivity {
         try {
             maksimalkanVolume();
             if (toneGen != null) {
-                toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 800);
+                toneGen.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 900);
             }
         } catch (Exception ignored) {
         }
@@ -679,6 +699,7 @@ public class ExamActivity extends AppCompatActivity {
         }
     }
 
+    // --- LAPISAN KEAMANAN 5: BLOKIR TOMBOL PERANGKAT ---
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (!isAuthorizedExit) {
@@ -702,7 +723,7 @@ public class ExamActivity extends AppCompatActivity {
             sembunyikanNavigasiSistem();
             verifikasiStatusSematan();
         }
-        cekKeamananLayar();
+        cekKeamananLayarBerlapis();
     }
 
     @Override
@@ -710,6 +731,7 @@ public class ExamActivity extends AppCompatActivity {
         super.onUserLeaveHint();
         if (!isAuthorizedExit) {
             bunyikanAlarmPeringatan();
+            tarikKeDepanPaksa();
         }
     }
 
@@ -717,7 +739,7 @@ public class ExamActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         cerahkanLayarMaksimal();
-        matikanSemuaNotifikasi();
+        matikanSemuaNotifikasiTapiPertahankanAlarm();
         sembunyikanNavigasiSistem();
         maksimalkanVolume();
         updateNetworkStatus();
@@ -738,25 +760,29 @@ public class ExamActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         tutupKameraDepan();
-        securityHandler.removeCallbacks(securityMonitorRunnable);
         try {
             unregisterReceiver(systemStatusReceiver);
         } catch (Exception ignored) {
         }
 
+        // Jika siswa berhasil keluar dari aplikasi atau berpindah ke aplikasi lain tanpa password
         if (!isAuthorizedExit && !isDialogShowing) {
             bunyikanAlarmPeringatan();
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 if (!isAuthorizedExit && !isFinishing()) {
-                    try {
-                        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-                        if (am != null) {
-                            am.moveTaskToFront(getTaskId(), ActivityManager.MOVE_TASK_WITH_HOME);
-                        }
-                    } catch (Exception ignored) {
-                    }
+                    bunyikanAlarmPeringatan();
+                    tarikKeDepanPaksa();
                 }
-            }, 300);
+            }, 150);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!isAuthorizedExit && !isDialogShowing) {
+            bunyikanAlarmPeringatan();
+            tarikKeDepanPaksa();
         }
     }
 
