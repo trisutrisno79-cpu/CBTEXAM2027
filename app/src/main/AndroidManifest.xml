@@ -1,22 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="com.smpn1tualang.cbtexam">
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
-    
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="CBT EXAM SMPN 1 TUALANG"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MaterialComponents.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 
-        <!-- Menu Utama: Full Portrait -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -27,7 +31,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Halaman Ujian: Full Portrait & SingleTask (Anti Floating/Split Screen) -->
         <activity
             android:name=".ExamActivity"
             android:exported="false"
@@ -36,7 +39,6 @@
             android:supportsPictureInPicture="false"
             android:screenOrientation="portrait" />
 
-        <!-- Scanner QR Code Portrait -->
         <activity
             android:name=".QrScannerActivity"
             android:screenOrientation="portrait"
